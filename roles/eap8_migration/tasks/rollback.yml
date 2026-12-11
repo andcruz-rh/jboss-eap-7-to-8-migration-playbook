@@ -1,0 +1,36 @@
+---
+- name: Determinar nombres de servicio para rollback
+  ansible.builtin.set_fact:
+    eap8_svc: "{{ 'jboss-eap-8' if (eap_domain_role | default('standalone')) == 'standalone' else 'jboss-eap-8-domain' }}"
+    eap7_svc: "{{ 'jboss-eap-7' if (eap_domain_role | default('standalone')) == 'standalone' else 'jboss-eap-7-domain' }}"
+
+- name: Detener servicio JBoss EAP 8 fallido
+  ansible.builtin.systemd:
+    name: "{{ eap8_svc }}"
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: Rehabilitar e iniciar servicio original JBoss EAP 7
+  ansible.builtin.systemd:
+    name: "{{ eap7_svc }}"
+    state: started
+    enabled: true
+
+- name: Verificar recuperación de puerto de gestión en EAP 7
+  ansible.builtin.wait_for:
+    host: "127.0.0.1"
+    port: "{{ eap_management_port }}"
+    timeout: 60
+
+- name: Reincorporar nodo al balanceador de carga tras rollback exitoso a EAP 7
+  ansible.builtin.uri:
+    url: "{{ lb_api_endpoint }}/servers/{{ inventory_hostname }}/enable"
+    method: POST
+    user: "{{ vault_lb_user }}"
+    password: "{{ vault_lb_password }}"
+    force_basic_auth: true
+    status_code: [200, 202]
+  delegate_to: localhost
+  when: lb_api_endpoint is defined and (lb_api_endpoint | length > 0)
+  ignore_errors: true

@@ -1,0 +1,43 @@
+---
+- name: Migración Zero-Downtime de JBoss EAP 7.x hacia JBoss EAP 8.x
+  hosts: jboss_eap_cluster
+  become: true
+  gather_facts: true
+  # Ejecución por lotes (1 nodo a la vez) para mantener disponibilidad en el clúster
+  serial: 1
+  max_fail_percentage: 0
+
+  vars_files:
+    - ../inventories/prod/group_vars/all.yml
+    - ../inventories/prod/group_vars/vault.yml
+
+  pre_tasks:
+    - name: Drenar nodo del balanceador de carga (HAProxy/F5)
+      ansible.builtin.uri:
+        url: "{{ lb_api_endpoint }}/servers/{{ inventory_hostname }}/drain"
+        method: POST
+        user: "{{ vault_lb_user }}"
+        password: "{{ vault_lb_password }}"
+        force_basic_auth: true
+        status_code: [200, 202]
+      delegate_to: localhost
+      when: lb_api_endpoint is defined
+
+    - name: Esperar drenaje de sesiones activas en EAP 7
+      ansible.builtin.pause:
+        seconds: 15
+
+  roles:
+    - role: eap8_migration
+
+  post_tasks:
+    - name: Reincorporar nodo al balanceador de carga tras validación exitosa
+      ansible.builtin.uri:
+        url: "{{ lb_api_endpoint }}/servers/{{ inventory_hostname }}/enable"
+        method: POST
+        user: "{{ vault_lb_user }}"
+        password: "{{ vault_lb_password }}"
+        force_basic_auth: true
+        status_code: [200, 202]
+      delegate_to: localhost
+      when: lb_api_endpoint is defined

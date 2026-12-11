@@ -1,0 +1,21 @@
+[Unit]
+Description=Red Hat JBoss EAP 8 Managed Domain ({{ 'Domain Controller' if eap_is_dc else 'Host Controller' }})
+After=syslog.target network.target
+
+[Service]
+Type=simple
+User={{ eap_user }}
+Group={{ eap_group }}
+Environment="JAVA_HOME={{ eap_java_home }}"
+Environment="JBOSS_HOME={{ eap8_home }}"
+Environment="JAVA_OPTS=-Xms1024m -Xmx2048m -Djava.net.preferIPv4Stack=true --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED"
+{% if eap_is_dc %}
+ExecStart={{ eap8_home }}/bin/domain.sh --host-config={{ eap_host_config }} -bmanagement={{ eap_dc_address }}
+{% else %}
+ExecStart={{ eap8_home }}/bin/domain.sh --host-config={{ eap_host_config }} -Djboss.domain.primary.address={{ eap_dc_address }} -Djboss.domain.primary.port={{ eap_dc_port }} -b={{ ansible_default_ipv4.address }} -bmanagement={{ ansible_default_ipv4.address }}
+{% endif %}
+SuccessExitStatus=0 143
+LimitNOFILE=102642
+
+[Install]
+WantedBy=multi-user.target

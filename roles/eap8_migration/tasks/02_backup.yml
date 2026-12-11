@@ -1,0 +1,19 @@
+---
+- name: Crear directorio de respaldos con permisos restringidos
+  ansible.builtin.file:
+    path: "{{ eap_backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Empaquetar directorio EAP 7.x completo antes de cualquier cambio
+  community.general.archive:
+    path: "{{ eap7_home }}"
+    dest: "{{ eap_backup_dir }}/eap7_backup_{{ ansible_date_time.iso8601_basic_short }}.tar.gz"
+    format: gz
+    owner: root
+    group: root
+    mode: "0600"
+  # Idempotencia: solo respalda si no existe un archivo creado hoy
+  creates: "{{ eap_backup_dir }}/eap7_backup_{{ ansible_date_time.date | replace('-', '') }}*.tar.gz"

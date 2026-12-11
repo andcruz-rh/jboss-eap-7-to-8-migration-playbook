@@ -1,0 +1,17 @@
+[Unit]
+Description=Red Hat JBoss Enterprise Application Platform 8
+After=syslog.target network.target
+
+[Service]
+Type=simple
+User={{ eap_user }}
+Group={{ eap_group }}
+Environment="JAVA_HOME={{ eap_java_home }}"
+Environment="JBOSS_HOME={{ eap8_home }}"
+Environment="JAVA_OPTS=-Xms{{ eap_jvm_xms }} -Xmx{{ eap_jvm_xmx }} -Djava.net.preferIPv4Stack=true --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED"
+ExecStart={{ eap8_home }}/bin/standalone.sh -c {{ eap_profile_xml }} -b 0.0.0.0 -bmanagement 0.0.0.0
+SuccessExitStatus=0 143
+LimitNOFILE=102642
+
+[Install]
+WantedBy=multi-user.target

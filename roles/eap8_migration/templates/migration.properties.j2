@@ -1,0 +1,27 @@
+# Archivo de respuestas no interactivo para JBoss Server Migration Tool (EAP 7 -> EAP 8)
+# Documentación crítica:
+# - update-modules: migra módulos personalizados (ej. drivers JDBC) manteniendo los del sistema.
+# - migrate-elytron: fuerza la conversión del subsistema legacy 'security' hacia 'elytron'.
+# - remove-unsupported-subsystems: purga subsistemas eliminados en EAP 8 (picketlink, keycloak adapter).
+
+server.standalone.server.config.file={{ eap_profile_xml }}
+modules.update-modules.enabled=true
+subsystem.elytron.migrate-legacy-security.enabled=true
+subsystem.unsupported.remove.enabled=true
+# Desactivar modo standalone
+standalone.skip=true
+domain.skip=false
+
+# Archivos a migrar según el rol del nodo
+{% if eap_is_dc %}
+server.source.domain.domainConfigFiles={{ eap_domain_config }}
+server.source.domain.hostConfigFiles={{ eap_host_config }}
+# En EAP 8, jboss-server-migration añade automáticamente <host-exclude name="EAP74">
+{% else %}
+server.source.domain.domainConfigFiles=
+server.source.domain.hostConfigFiles={{ eap_host_config }}
+{% endif %}
+
+modules.update-modules.enabled=true
+subsystem.elytron.migrate-legacy-security.enabled=true
+subsystem.unsupported.remove.enabled=true

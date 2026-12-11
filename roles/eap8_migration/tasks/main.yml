@@ -1,0 +1,25 @@
+---
+- name: Bloque transaccional de migración EAP 7 -> EAP 8
+  block:
+    - name: Ejecutar validaciones de prerrequisitos (SO, JDK 17, Disco)
+      ansible.builtin.include_tasks: 01_prechecks.yml
+
+    - name: Ejecutar respaldo integral de EAP 7.x
+      ansible.builtin.include_tasks: 02_backup.yml
+
+    - name: Instalar JBoss EAP 8.x en paralelo (Side-by-Side)
+      ansible.builtin.include_tasks: 03_install_eap8.yml
+
+    - name: Migrar configuración y módulos con JBoss Server Migration Tool
+      ansible.builtin.include_tasks: 04_migrate_config.yml
+
+    - name: Realizar cutover de servicio, desplegar apps Jakarta y validar salud
+      ansible.builtin.include_tasks: 05_cutover_deploy.yml
+
+  rescue:
+    - name: Fallo detectado durante la migración - Iniciando Rollback automático
+      ansible.builtin.include_tasks: rollback.yml
+
+    - name: Abortar ejecución del playbook tras completar el rollback
+      ansible.builtin.fail:
+        msg: "La migración falló en {{ inventory_hostname }}. El servicio EAP 7.x ha sido restaurado."

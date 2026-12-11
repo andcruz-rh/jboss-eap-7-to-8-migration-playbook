@@ -1,0 +1,43 @@
+---
+# Defaults para el rol de migración EAP 7 a EAP 8
+eap_user: "jboss"
+eap_group: "jboss"
+
+# Rutas de instalación Side-by-Side
+eap7_home: "/opt/jboss-eap-7.4"
+eap8_base_dir: "/opt"
+eap8_home: "/opt/jboss-eap-8.0"
+eap_backup_dir: "/var/backups/jboss-eap-migration"
+
+# Modo de operación: standalone o domain
+eap_mode: "standalone"
+eap_domain_role: "standalone" # standalone, domain-controller, host-controller
+eap_profile_xml: "standalone-ha.xml"
+eap_domain_config: "domain.xml"
+eap_host_config: "host-master.xml"
+eap_is_dc: false
+
+# Java Runtime (EAP 8 requiere JDK 11 o JDK 17, se recomienda JDK 17 LTS)
+eap_java_home: "/usr/lib/jvm/java-17-openjdk"
+eap_jvm_xms: "2048m"
+eap_jvm_xmx: "4096m"
+
+# Load Balancer & Health Check flags
+lb_api_endpoint: ""
+validate_microprofile_health: false
+
+# Puertos de red y gestión
+eap_management_port: 9990
+eap_http_port: 8080
+eap_dc_address: "127.0.0.1"
+eap_dc_port: 9990
+
+# Artefactos y binarios EAP 8
+eap_version: "8.0.0"
+eap8_zip_url: "https://artifacts.corp.local/repository/redhat/jboss-eap-8.0.0.zip"
+eap8_apply_cp: false
+eap8_patch_zip_url: ""
+
+# Lista de artefactos de aplicación refactorizados a Jakarta EE 10
+jakarta_deployments: []
+jakarta_server_group: "main-server-group"

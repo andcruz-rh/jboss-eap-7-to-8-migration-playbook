@@ -1,0 +1,46 @@
+---
+- name: Asegurar instalación de OpenJDK 17 (requerido por JBoss EAP 8)
+  ansible.builtin.package:
+    name: java-17-openjdk-headless
+    state: present
+
+- name: Verificar versión mínima soportada de JBoss EAP 7 origen (requiere 7.4.x)
+  ansible.builtin.slurp:
+    src: "{{ eap7_home }}/version.txt"
+  register: eap7_version_raw
+  failed_when: "'7.4' not in (eap7_version_raw.content | b64decode)"
+
+- name: Determinar archivo de configuración objetivo según modo de operación
+  ansible.builtin.set_fact:
+    target_config_file_path: >-
+      {{
+        (eap7_home ~ '/standalone/configuration/' ~ eap_profile_xml)
+        if (eap_domain_role == 'standalone')
+        else (
+          (eap7_home ~ '/domain/configuration/' ~ (eap_config_file | default('domain.xml')))
+          if (eap_domain_role == 'domain-controller')
+          else (eap7_home ~ '/domain/configuration/' ~ (eap_config_file | default('host-slave.xml')))
+        )
+      }}
+
+- name: Verificar existencia de la configuración de origen EAP 7
+  ansible.builtin.stat:
+    path: "{{ target_config_file_path }}"
+  register: eap7_stat
+  failed_when: not eap7_stat.stat.exists
+
+- name: Validar espacio libre en partición de instalación (/opt o /) (mínimo 4 GB)
+  ansible.builtin.assert:
+    that:
+      - item.size_available > 4294967296
+    fail_msg: "Espacio insuficiente en {{ item.mount }} para instalación side-by-side de EAP 8."
+  loop: "{{ ansible_mounts }}"
+  when: item.mount == (eap8_base_dir if (ansible_mounts | selectattr('mount', 'equalto', eap8_base_dir) | list | length > 0) else '/')
+
+- name: Validar espacio libre en partición de backup (mínimo 3 GB)
+  ansible.builtin.assert:
+    that:
+      - item.size_available > 3221225472
+    fail_msg: "Espacio insuficiente en partición de backup ({{ item.mount }}) para archivar EAP 7."
+  loop: "{{ ansible_mounts }}"
+  when: item.mount == '/var' or (item.mount == '/' and (ansible_mounts | selectattr('mount', 'equalto', '/var') | list | length == 0))

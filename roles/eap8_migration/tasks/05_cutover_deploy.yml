@@ -1,0 +1,136 @@
+---
+# ------------------------------------------------------------------------------
+# 1. Configuración de Servicio systemd según Topología (Standalone vs Domain)
+# ------------------------------------------------------------------------------
+- name: Configurar unidad systemd para JBoss EAP 8 en modo Standalone
+  ansible.builtin.template:
+    src: jboss-eap-8.service.j2
+    dest: /etc/systemd/system/jboss-eap-8.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: eap_domain_role == 'standalone'
+
+- name: Configurar unidad systemd para JBoss EAP 8 en modo Managed Domain
+  ansible.builtin.template:
+    src: jboss-eap-8-domain.service.j2
+    dest: /etc/systemd/system/jboss-eap-8-domain.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: eap_domain_role in ['domain-controller', 'host-controller']
+
+- name: Definir nombre del servicio de systemd activo para EAP 8
+  ansible.builtin.set_fact:
+    eap8_service_name: "{{ 'jboss-eap-8' if eap_domain_role == 'standalone' else 'jboss-eap-8-domain' }}"
+    eap7_service_name: "{{ 'jboss-eap-7' if eap_domain_role == 'standalone' else 'jboss-eap-7-domain' }}"
+
+# ------------------------------------------------------------------------------
+# 2. Despliegue de Aplicaciones Jakarta EE 10 (Standalone)
+# ------------------------------------------------------------------------------
+- name: Limpiar despliegues antiguos heredados (EE 8) en EAP 8 Standalone
+  ansible.builtin.file:
+    path: "{{ eap8_home }}/standalone/deployments/{{ item.name }}"
+    state: absent
+  loop: "{{ jakarta_deployments }}"
+  when: eap_domain_role == 'standalone'
+
+- name: Descargar artefactos refactorizados a Jakarta EE 10 en EAP 8 Standalone
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ eap8_home }}/standalone/deployments/{{ item.name }}"
+    owner: "{{ eap_user }}"
+    group: "{{ eap_group }}"
+    mode: "0640"
+  loop: "{{ jakarta_deployments }}"
+  when: eap_domain_role == 'standalone'
+
+# ------------------------------------------------------------------------------
+# 3. Cutover de Servicios: Detención EAP 7 y Liberación de Puertos
+# ------------------------------------------------------------------------------
+- name: Detener y deshabilitar servicio antiguo JBoss EAP 7
+  ansible.builtin.systemd:
+    name: "{{ eap7_service_name }}"
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: Verificar liberación de puertos de gestión y HTTP tras detención de EAP 7
+  ansible.builtin.wait_for:
+    host: "127.0.0.1"
+    port: "{{ item }}"
+    state: stopped
+    delay: 3
+    timeout: 30
+  loop:
+    - "{{ eap_management_port }}"
+    - "{{ eap_http_port }}"
+
+# ------------------------------------------------------------------------------
+# 4. Inicio de EAP 8 y Health Checks
+# ------------------------------------------------------------------------------
+- name: Recargar systemd e iniciar JBoss EAP 8
+  ansible.builtin.systemd:
+    name: "{{ eap8_service_name }}"
+    daemon_reload: true
+    state: started
+    enabled: true
+
+- name: Esperar apertura de puertos de Gestión (9990) y HTTP (8080) en EAP 8
+  ansible.builtin.wait_for:
+    host: "127.0.0.1"
+    port: "{{ item }}"
+    delay: 5
+    timeout: 120
+  loop:
+    - "{{ eap_management_port }}"
+    - "{{ eap_http_port }}"
+  when: eap_domain_role != 'host-controller'
+
+- name: Validar estado 'running' mediante API de Gestión de EAP 8 (Standalone o DC)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ eap_management_port }}/management?operation=attribute&name={{ 'server-state' if eap_domain_role == 'standalone' else 'process-type' }}"
+    method: GET
+    user: "{{ vault_eap_admin_user }}"
+    password: "{{ vault_eap_admin_password }}"
+    return_content: true
+    status_code: 200
+  register: eap_state
+  until: "('\"running\"' in eap_state.content) or ('\"Server Group Controller\"' in eap_state.content) or ('\"Host Controller\"' in eap_state.content)"
+  retries: 15
+  delay: 5
+  when: eap_domain_role != 'host-controller'
+
+- name: Validar endpoint MicroProfile Health (/health/ready) si está habilitado
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ eap_management_port }}/health/ready"
+    method: GET
+    status_code: [200, 404]
+  register: health_check
+  failed_when: "validate_microprofile_health | bool and health_check.status != 200"
+  when: eap_domain_role == 'standalone'
+
+# ------------------------------------------------------------------------------
+# 5. Despliegue de Aplicaciones Jakarta EE 10 en Managed Domain (Solo en DC)
+# ------------------------------------------------------------------------------
+- name: Descargar artefactos Jakarta EE 10 en el Domain Controller
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "/tmp/{{ item.name }}"
+    owner: "{{ eap_user }}"
+    group: "{{ eap_group }}"
+    mode: "0640"
+  loop: "{{ jakarta_deployments }}"
+  when: eap_domain_role == 'domain-controller'
+
+- name: Desplegar aplicación Jakarta EE 10 en el Server Group desde el Domain Controller
+  ansible.builtin.command:
+    cmd: >
+      {{ eap8_home }}/bin/jboss-cli.sh --connect
+      --controller={{ eap_dc_address }}:{{ eap_dc_port }}
+      --user={{ vault_eap_admin_user }}
+      --password={{ vault_eap_admin_password }}
+      --command="deploy /tmp/{{ item.name }} --server-groups={{ jakarta_server_group }} --force"
+  loop: "{{ jakarta_deployments }}"
+  when: eap_domain_role == 'domain-controller'
+  no_log: true

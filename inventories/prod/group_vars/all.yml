@@ -1,0 +1,31 @@
+---
+eap_user: "jboss"
+eap_group: "jboss"
+
+# Rutas Side-by-Side
+eap7_home: "/opt/jboss-eap-7.4"
+eap8_base_dir: "/opt"
+eap8_home: "/opt/jboss-eap-8.0"
+eap_backup_dir: "/var/backups/jboss-eap-migration"
+
+# Configuración de Runtime y Perfil
+eap_profile_xml: "standalone-ha.xml"
+eap_java_home: "/usr/lib/jvm/java-17-openjdk"
+eap_jvm_xms: "2048m"
+eap_jvm_xmx: "4096m"
+eap_management_port: 9990
+eap_http_port: 8080
+
+# Artefactos y Repositorio (Red Hat Customer Portal / Nexus interno)
+eap8_apply_cp: true
+eap8_zip_url: "https://artifacts.corp.local/repository/redhat/jboss-eap-8.0.0.zip"
+eap8_patch_zip_url: "https://artifacts.corp.local/repository/redhat/jboss-eap-8.0.4-patch.zip"
+
+# Aplicaciones ya migradas a Jakarta EE 10
+jakarta_deployments:
+  - name: "core-banking-api.war"
+    url: "https://artifacts.corp.local/repository/releases/com/corp/core-banking/2.0.0/core-banking-2.0.0.war"
+eap_domain_config: "domain.xml"
+eap_dc_address: "10.0.0.10"
+eap_dc_port: 9990
+jakarta_server_group: "main-server-group"

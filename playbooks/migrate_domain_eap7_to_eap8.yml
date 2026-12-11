@@ -1,0 +1,97 @@
+---
+# PLAY 1: Migrar el Domain Controller (DC) primero
+- name: Fase 1 - Migrar Domain Controller de EAP 7.x a EAP 8.x
+  hosts: domain_controller
+  become: true
+  serial: 1
+  vars_files:
+    - ../inventories/prod/group_vars/all.yml
+    - ../inventories/prod/group_vars/vault.yml
+  vars:
+    eap_domain_role: "domain-controller"
+    eap_is_dc: true
+    eap_config_file: "domain.xml"
+
+  roles:
+    - role: eap8_migration
+
+  post_tasks:
+    - name: Verificar que el Domain Controller EAP 8 esté en estado 'running'
+      ansible.builtin.uri:
+        url: "http://{{ eap_dc_address }}:{{ eap_dc_port }}/management"
+        method: POST
+        user: "{{ vault_eap_admin_user }}"
+        password: "{{ vault_eap_admin_password }}"
+        body_format: json
+        body:
+          operation: "read-attribute"
+          address: [{ "host": "primary-dc" }]
+          name: "host-state"
+        status_code: 200
+      register: dc_state
+      until: "'\"running\"' in dc_state.content"
+      retries: 15
+      delay: 5
+
+# PLAY 2: Migrar los Host Controllers (HC) secuencialmente (Zero-Downtime)
+- name: Fase 2 - Migrar Host Controllers de EAP 7.x a EAP 8.x
+  hosts: host_controllers
+  become: true
+  serial: 1
+  max_fail_percentage: 0
+  vars_files:
+    - ../inventories/prod/group_vars/all.yml
+    - ../inventories/prod/group_vars/vault.yml
+  vars:
+    eap_domain_role: "host-controller"
+    eap_is_dc: false
+    eap_config_file: "host-slave.xml"
+
+  pre_tasks:
+    - name: Drenar instancias del Host Controller en el balanceador de carga
+      ansible.builtin.uri:
+        url: "{{ lb_api_endpoint }}/hosts/{{ inventory_hostname }}/drain"
+        method: POST
+        user: "{{ vault_lb_user }}"
+        password: "{{ vault_lb_password }}"
+        force_basic_auth: true
+        status_code: [200, 202]
+      delegate_to: localhost
+      when: lb_api_endpoint is defined and (lb_api_endpoint | length > 0)
+
+    - name: Esperar drenaje de sesiones HTTP activas
+      ansible.builtin.pause:
+        seconds: 20
+
+  roles:
+    - role: eap8_migration
+
+  post_tasks:
+    - name: Verificar registro del Host Controller en el Domain Controller EAP 8
+      ansible.builtin.uri:
+        url: "http://{{ eap_dc_address }}:{{ eap_dc_port }}/management"
+        method: POST
+        user: "{{ vault_eap_admin_user }}"
+        password: "{{ vault_eap_admin_password }}"
+        body_format: json
+        body:
+          operation: "read-attribute"
+          address: [{ "host": "{{ inventory_hostname_short }}" }]
+          name: "host-state"
+        status_code: 200
+      delegate_to: localhost
+      register: hc_state
+      until: "'\"running\"' in hc_state.content"
+      retries: 15
+      delay: 5
+
+    - name: Reincorporar nodo al balanceador de carga
+      ansible.builtin.uri:
+        url: "{{ lb_api_endpoint }}/hosts/{{ inventory_hostname }}/enable"
+        method: POST
+        user: "{{ vault_lb_user }}"
+        password: "{{ vault_lb_password }}"
+        force_basic_auth: true
+        status_code: [200, 202]
+      delegate_to: localhost
+      when: lb_api_endpoint is defined and (lb_api_endpoint | length > 0)

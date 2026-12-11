@@ -1,0 +1,46 @@
+---
+- name: Asegurar existencia del directorio de migración en EAP 8
+  ansible.builtin.file:
+    path: "{{ eap8_home }}/migration"
+    state: directory
+    owner: "{{ eap_user }}"
+    group: "{{ eap_group }}"
+    mode: "0750"
+
+- name: Desplegar archivo de propiedades de migración no interactiva
+  ansible.builtin.template:
+    src: migration.properties.j2
+    dest: "{{ eap8_home }}/migration/eap7-to-eap8.properties"
+    owner: "{{ eap_user }}"
+    group: "{{ eap_group }}"
+    mode: "0640"
+
+- name: Verificar si la configuración ya fue migrada previamente (Idempotencia)
+  ansible.builtin.stat:
+    path: "{{ eap8_home }}/.migration_completed"
+  register: migration_flag
+
+- name: Ejecutar JBoss Server Migration Tool (EAP 7 -> EAP 8)
+  ansible.builtin.command:
+    cmd: >
+      {{ eap8_home }}/bin/jboss-server-migration.sh
+      --source {{ eap7_home }}
+      --target {{ eap8_home }}
+      --environment {{ eap8_home }}/migration/eap7-to-eap8.properties
+      --non-interactive
+  environment:
+    JAVA_HOME: "{{ eap_java_home }}"
+  become_user: "{{ eap_user }}"
+  register: migration_output
+  changed_when: "'Migration Result: SUCCESS' in migration_output.stdout"
+  failed_when: "'Migration Result: SUCCESS' not in migration_output.stdout"
+  when: not migration_flag.stat.exists
+
+- name: Marcar migración de configuración como completada
+  ansible.builtin.file:
+    path: "{{ eap8_home }}/.migration_completed"
+    state: touch
+    owner: "{{ eap_user }}"
+    group: "{{ eap_group }}"
+    mode: "0644"
+  when: not migration_flag.stat.exists

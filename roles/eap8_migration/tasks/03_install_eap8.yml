@@ -1,0 +1,15 @@
+---
+- name: Instalar JBoss EAP 8.x mediante la colección certificada redhat.eap
+  ansible.builtin.include_role:
+    name: redhat.eap.eap_install
+  vars:
+    eap_version: "8.0.0"
+    eap_install_workdir: "{{ eap8_base_dir }}"
+    eap_home: "{{ eap8_home }}"
+    eap_user: "{{ eap_user }}"
+    eap_group: "{{ eap_group }}"
+    eap_java_home: "{{ eap_java_home }}"
+    eap_offline_install: true
+    eap_archive_path: "{{ eap8_zip_url }}"
+    eap_apply_cp: "{{ eap8_apply_cp }}"
+    eap_patch_archive_path: "{{ eap8_patch_zip_url }}"
